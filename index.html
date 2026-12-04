@@ -168,6 +168,10 @@ select,input[type=search]{font:inherit;font-size:16px;min-height:44px;padding:6p
 
 <style>
 .quiz{max-width:720px}
+.qwrong{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px;text-align:left}
+.qwrong li{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.qwrong .hz{font-size:22px}
+.qbtns{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 .qhead{display:flex;justify-content:space-between;gap:10px;align-items:center;margin-bottom:12px}
 .qprompt{background:var(--panel);border-radius:18px;padding:26px 20px;text-align:center;margin-bottom:16px}
 .qprompt .big{font-size:clamp(56px,10vw,96px);line-height:1.1}
@@ -670,20 +674,42 @@ $('#goalSel').onchange=e=>{S.goal=+e.target.value;save();renderGoal()};
 $('#faceSel').onchange=e=>{S.face=e.target.value;save();renderCard()};
 
 /* ---------- kiểm tra ---------- */
-let QZ=[],zi=0,zs=0;
-function newQuiz(){const bt=nextBatch('qz');const pool=bt.b;QZ=[];QZ.rng=bt.a+'–'+bt.z;
- const kinds=zh||!('speechSynthesis' in window)?[0,1,2,3]:[0,1,2];
- const Q2=shuffle(pool).sort((x,y)=>C.indexOf(x)-C.indexOf(y)).map(w=>{const k=kinds[Math.floor(Math.random()*kinds.length)];
-  const others=shuffle(W.filter(x=>x.i!==w.i&&!x.en===!w.en&&x.m!==w.m&&x.p!==w.p&&(x.L===w.L||Math.random()<.15))).slice(0,3);return {w,k,opts:shuffle([w,...others])}});Q2.rng=QZ.rng;QZ=Q2;zi=0;zs=0;renderQuiz()}
+/* Mỗi bài 10 từ liên tiếp theo lộ trình. Phải trả lời đúng hết cả 10 từ mới được sang 10 từ tiếp:
+   vị trí S.pos.qz chỉ tăng khi mọi từ của nhóm đã được trả lời đúng (ở lượt đầu hoặc khi làm lại câu sai).
+   Có từ sai thì: "Làm lại các câu sai" (chỉ hỏi lại từ sai, đổi kiểu câu hỏi, lặp tới khi đúng hết)
+   hoặc "Làm lại cả 10 từ". */
+let QZ=[],zi=0,zs=0,zWrong=[],zRound='main';
+const qzKinds=()=>zh||!('speechSynthesis' in window)?[0,1,2,3]:[0,1,2];
+function mkQ(w,avoid){let ks=qzKinds();if(avoid!=null&&ks.length>1)ks=ks.filter(k=>k!==avoid);const k=ks[Math.floor(Math.random()*ks.length)];
+ const others=shuffle(W.filter(x=>x.i!==w.i&&!x.en===!w.en&&x.m!==w.m&&x.p!==w.p&&(x.L===w.L||Math.random()<.15))).slice(0,3);return {w,k,opts:shuffle([w,...others])}}
+function qzBatch(){S.pos=S.pos||{};let p=S.pos.qz||0;if(p>=C.length)p=0;return {b:C.slice(p,p+10),p}}
+function qzAdvance(){const {p}=qzBatch();S.pos.qz=p+10>=C.length?0:p+10;save()}
+function startRound(qs,round,rng){QZ=qs;QZ.rng=rng;zRound=round;zi=0;zs=0;zWrong=[];renderQuiz()}
+// Bài mới hoặc "làm lại cả 10 từ": luôn là nhóm ở vị trí hiện tại, vì vị trí chỉ tăng khi đã đúng hết
+function newQuiz(){const bt=qzBatch();startRound(shuffle(bt.b).sort((x,y)=>C.indexOf(x)-C.indexOf(y)).map(w=>mkQ(w)),'main',(bt.p+1)+'–'+(bt.p+bt.b.length))}
+function retryWrong(){const wrong=zWrong.slice();startRound(shuffle(wrong).map(q=>mkQ(q.w,q.k)),'retry',QZ.rng)}
+function wrongList(){return `<ul class="qwrong">${zWrong.map(q=>`<li><span class="hz">${esc(q.w.h)}</span> ${esc(q.w.p)}, ${esc(q.w.m)} <button class="btn lo" type="button" data-say="${esc(q.w.h)}" aria-label="Nghe ${esc(q.w.h)}">▶</button></li>`).join('')}</ul>`}
+function quizResult(box){const n=QZ.length,wr=zWrong.length;let html,btns;
+ if(!wr){qzAdvance();
+  html=zRound==='main'?`<div class="score">${zs}/${n}</div><p>Đúng hết, bạn nhớ chắc nhóm từ này.</p>`
+   :`<div class="score">✓</div><p>Đã sửa hết các câu sai. Bạn đã đúng cả nhóm từ ${esc(QZ.rng)}.</p>`;
+  btns=`<button class="btn pri" id="qNext" type="button">Sang 10 từ tiếp</button>`}
+ else{
+  html=`<div class="score">${zs}/${n}</div><p>${zRound==='main'?'Cần đúng hết mới sang 10 từ tiếp.':'Vẫn còn từ chưa đúng, làm lại tiếp nhé.'} Các từ sai:</p>${wrongList()}`;
+  btns=`<button class="btn pri" id="qRetry" type="button">Làm lại các câu sai (${wr})</button><button class="btn" id="qAll" type="button">Làm lại cả 10 từ</button>`}
+ $('#qzPos').textContent=`Từ ${QZ.rng}`;
+ box.innerHTML=`<div class="qprompt">${html}</div><div class="qbtns">${btns}</div>`;
+ [['qNext',newQuiz],['qRetry',retryWrong],['qAll',newQuiz]].forEach(([id,fn])=>{const b=$('#'+id);if(b)b.onclick=fn});
+ const first=box.querySelector('.qbtns .btn.pri');if(first)first.focus()}
 function renderQuiz(){const box=$('#qz');
- if(zi>=QZ.length){$('#qzPos').textContent='';box.innerHTML=`<div class="qprompt"><div class="score">${zs}/${QZ.length}</div><p>${zs>=8?'Rất tốt, bạn nhớ chắc nhóm từ này.':zs>=5?'Khá ổn. Các từ sai đã được đưa lại vào thẻ ôn hôm nay.':'Các từ sai đã được đưa lại vào thẻ ôn hôm nay. Ôn xong rồi làm lại nhé.'}</p></div><button class="btn pri" id="qAgain">Làm bài mới</button>`;$('#qAgain').onclick=newQuiz;return}
- const q=QZ[zi];$('#qzPos').textContent=`Câu ${zi+1}/${QZ.length} · Từ ${QZ.rng} · Đúng ${zs}`;
+ if(zi>=QZ.length){quizResult(box);return}
+ const q=QZ[zi];$('#qzPos').textContent=`${zRound==='retry'?'Làm lại câu sai · ':''}Câu ${zi+1}/${QZ.length} · Từ ${QZ.rng} · Đúng ${zs}`;
  const P=[`<div class="big hz">${esc(q.w.h)}</div><p class="muted">Nghĩa là gì?</p>`,`<div class="vi">${esc(q.w.m)}</div><p class="muted">Chữ Hán nào?</p>`,`<div class="big hz">${esc(q.w.h)}</div><p class="muted">Đọc là gì?</p>`,`<button class="btn pri" data-say="${esc(q.w.h)}">▶ Nghe lại</button><p class="muted">Bạn vừa nghe từ nào?</p>`][q.k];
  const lab=o=>q.k===0?esc(o.m):q.k===2?esc(o.p):esc(o.h);const cls=q.k===1||q.k===3?'hz':'';
  box.innerHTML=`<div class="qprompt">${P}</div><div class="opts">${q.opts.map(o=>`<button class="${cls}" data-o="${o.i}">${lab(o)}</button>`).join('')}</div><div class="qfb" id="qfb" aria-live="polite"></div>`;
  if(q.k===3)say(q.w.h);
  box.querySelectorAll('[data-o]').forEach(b=>b.onclick=()=>answer(q,+b.dataset.o))}
-function answer(q,o){const box=$('#qz');if(box.dataset.lock==='1')return;box.dataset.lock='1';const ok=o===q.w.i;if(ok)zs++;
+function answer(q,o){const box=$('#qz');if(box.dataset.lock==='1')return;box.dataset.lock='1';const ok=o===q.w.i;if(ok)zs++;else zWrong.push(q);
  box.querySelectorAll('[data-o]').forEach(b=>{b.disabled=true;if(+b.dataset.o===q.w.i)b.classList.add('ok');else if(+b.dataset.o===o)b.classList.add('no')});
  if(!ok&&S.cards[q.w.i]){S.cards[q.w.i]={b:0,d:today()};save();stats()}
  $('#qfb').innerHTML=`${ok?'Đúng.':'Chưa đúng.'} <span class="hz" style="font-size:22px">${esc(q.w.h)}</span> ${esc(q.w.p)}, ${esc(q.w.m)} <button class="btn" id="qn" style="margin-left:8px">Câu tiếp</button>`;
