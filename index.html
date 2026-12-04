@@ -593,7 +593,6 @@ $('#gateRetry').onclick=()=>location.reload();
 
 /* ---------- khởi động ---------- */
 let gCfg=null,gReady=false;
-const standalone=()=>window.navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 function renderGBtn(){const el=$('#gbtn');if(!el||!gReady||cloud)return;el.innerHTML='';google.accounts.id.renderButton(el,{theme:'filled_blue',size:'large',text:'signin_with',shape:'pill',locale:'vi'})}
 function loadGsi(){return new Promise((ok,no)=>{if(window.google&&google.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 (async()=>{
@@ -606,9 +605,9 @@ function loadGsi(){return new Promise((ok,no)=>{if(window.google&&google.account
  try{const m=await api('GET','me');if(m.ok&&m.data&&m.data.id){await cloudStart(m.data)}else gateShow('',hashMsg)}
  catch(e){gateShow('','Không kết nối được máy chủ.',true)}
  try{await loadGsi()}catch(e){if(!cloud)gateShow('','Không tải được nút đăng nhập Google. Kiểm tra mạng rồi thử lại.',true);return}
- // Trên iPhone khi mở từ Màn hình chính, popup hay bị chặn nên chuyển trang sang Google rồi quay lại.
- const redirect=standalone();
- google.accounts.id.initialize({client_id:gCfg.clientId,callback:onCred,auto_select:false,ux_mode:redirect?'redirect':'popup',login_uri:redirect?location.origin+'/api/login':undefined,use_fedcm_for_button:!redirect});
+ // Luôn chuyển trang sang Google rồi quay lại /api/login: không phụ thuộc popup hay FedCM
+ // (FedCM hay lỗi "NetworkError" trên một số trình duyệt, popup bị chặn khi mở từ Màn hình chính iPhone).
+ google.accounts.id.initialize({client_id:gCfg.clientId,callback:onCred,auto_select:false,ux_mode:'redirect',login_uri:location.origin+'/api/login',use_fedcm_for_button:false,use_fedcm_for_prompt:false});
  gReady=true;if(!cloud)renderGBtn();
 })();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&cloud){clearTimeout(timer);flush()}});
