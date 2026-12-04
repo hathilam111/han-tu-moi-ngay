@@ -39,6 +39,21 @@ h2{font-size:26px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
 </style>
 </head>
 <body>
+<div id="gate" class="gate" role="dialog" aria-modal="true" aria-labelledby="gateTitle"><div class="gate-box">
+ <div class="gate-seal hz" aria-hidden="true">汉</div>
+ <h2 id="gateTitle">Hán Tự Mỗi Ngày</h2>
+ <p id="gateMsg" class="muted">Đang kiểm tra đăng nhập…</p>
+ <div id="gbtn" class="gbtn"></div>
+ <p id="gateErr" class="gate-err" role="alert"></p>
+ <button class="btn" id="gateRetry" type="button" hidden>Thử lại</button>
+</div></div>
+<dialog id="admDlg" class="adm" aria-labelledby="admTitle">
+ <div class="adm-head"><h2 id="admTitle">Quản lý quyền</h2><button class="btn lo" id="admClose" type="button">Đóng</button></div>
+ <p class="muted">Chỉ admin và các email trong danh sách mới đăng nhập được. Gỡ email là người đó bị đăng xuất ngay, tiến độ của họ vẫn được giữ.</p>
+ <form id="admForm" class="adm-add"><input type="email" id="admEmail" placeholder="email@gmail.com" required autocomplete="off" aria-label="Email cần cấp quyền"><button class="btn pri" type="submit">Cấp quyền</button></form>
+ <p id="admErr" class="gate-err" role="alert"></p>
+ <ul id="admList" class="adm-list"></ul>
+</dialog>
 
 <style>
 .top{background:var(--band);color:#fff}
@@ -78,7 +93,18 @@ h2{font-size:26px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
 @media(max-width:560px){.dres-i{grid-template-columns:auto 1fr}.dact{grid-column:1/-1}}
 .memo{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:14px;line-height:1.7}.memo .hz{font-size:18px}.memo small{color:var(--soft)}
 .bk{display:flex;gap:8px}.bk .btn{padding:6px 12px;font-size:13px}
-.gbtn{display:inline-block;vertical-align:middle;margin-left:4px;min-height:32px}.btn.lo{min-height:32px;padding:4px 12px;font-size:13px;margin-left:6px}
+.gbtn{display:inline-block;vertical-align:middle;min-height:40px}.btn.lo{min-height:32px;padding:4px 12px;font-size:13px;margin-left:6px}
+.gate{position:fixed;inset:0;z-index:1000;background:var(--bg);display:grid;place-items:center;padding:24px 16px;overflow:auto}
+.gate[hidden]{display:none}
+.gate-box{max-width:420px;width:100%;text-align:center;display:grid;gap:12px;justify-items:center}
+.gate-seal{width:84px;height:84px;border-radius:20px;background:var(--band);color:#fff;display:grid;place-items:center;font-size:52px;line-height:1}
+.gate-err{color:var(--red);margin:0;min-height:1.5em}.adm{max-width:520px;width:calc(100% - 32px);border:1px solid var(--line);border-radius:16px;background:var(--bg);color:var(--ink);padding:20px}
+.adm::backdrop{background:rgb(0 0 0/.45)}
+.adm-head{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.adm-add{display:flex;gap:8px;flex-wrap:wrap}.adm-add input{flex:1 1 200px;font:inherit;padding:10px 14px;border:1.5px solid var(--line);border-radius:10px;background:var(--panel);color:var(--ink)}
+.adm-list{list-style:none;padding:0;margin:8px 0 0;display:grid;gap:6px}
+.adm-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.adm-list .em{overflow-wrap:anywhere}.adm-list small{display:block;color:var(--soft)}
 .gsbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding-block:14px 0}
 .gs{position:relative;flex:1 1 360px;max-width:640px}
 .gs input{width:100%;font:inherit;font-size:16px;padding:12px 16px;border:1.5px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink)}
@@ -499,39 +525,87 @@ function renderGoal(){const n=todayN(),g=S.goal||20,st=streakNow(),box=$('#goalB
 function save(){S.updated=Date.now();saveLocal();clearTimeout(timer);timer=setTimeout(flush,1500)}
 (async()=>{try{if(!window.claude?.use)return;db=await claude.use('db');const u=await claude.use('user');const id=u&&await u.id();if(!db||!id){$('#acct').textContent='Chế độ khách: tiến độ lưu trên trình duyệt này. Đăng nhập claude.ai rồi mở lại link để lưu theo tài khoản.';return}$('#acct').textContent='Đã đăng nhập: tiến độ lưu theo tài khoản của bạn, riêng biệt với mọi người.';docRef=db.doc('data/users/'+id+'/progress');const snap=await docRef.get();const r=snap.exists?snap.data():null;if(r&&r.cards&&(r.updated||0)>(S.updated||0)){S=Object.assign({},S,JSON.parse(JSON.stringify(r)));saveLocal();boot()}const sn=$('#saveNote');if(sn)sn.textContent='Tiến độ được lưu vào tài khoản của bạn, mở trên máy khác vẫn còn.'}catch(e){docRef=null}})();
 
-/* ---------- đăng nhập Google + đồng bộ qua /api (bản chạy trên Cloudflare Pages) ---------- */
+/* ---------- đăng nhập Google + phân quyền + đồng bộ qua /api (bản chạy trên Cloudflare Pages) ----------
+   Chỉ admin và email được admin cấp quyền mới vào được app. Màn hình #gate che app cho tới khi đăng nhập hợp lệ.
+   Trong artifact claude.ai hoặc mở file trực tiếp thì không chặn (dùng bộ lưu của claude ở trên). */
 var cloud=false,me=null;
 const SYNC_KEY='htmn_sync';
+const gateOff=!!(window.claude?.use)||location.protocol==='file:';
+function gateShow(msg,err,retry){const g=$('#gate');if(!g)return;g.hidden=false;$('#gateMsg').textContent=msg||'Đăng nhập bằng tài khoản Google đã được cấp quyền để học.';$('#gateErr').textContent=err||'';$('#gateRetry').hidden=!retry;renderGBtn()}
+function gateHide(){const g=$('#gate');if(g)g.hidden=true}
+if(gateOff)gateHide();
+// Kết quả trả về từ chế độ đăng nhập chuyển trang (mở từ Màn hình chính iPhone)
+let hashMsg='';
+if(location.hash==='#denied')hashMsg='Email này chưa được cấp quyền. Nhờ admin thêm email của bạn rồi thử lại.';
+else if(location.hash==='#loginerr')hashMsg='Đăng nhập không thành công. Thử lại sau ít phút.';
+if(hashMsg)history.replaceState(null,'',location.pathname);
+
 async function api(method,path,body){const o={method,credentials:'same-origin',headers:{}};if(body!==undefined){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}const r=await fetch('/api/'+path,o);let d=null;try{d=await r.json()}catch(e){}return{ok:r.ok,status:r.status,data:d}}
 function adopt(remote){S=Object.assign({},S,JSON.parse(JSON.stringify(remote)));saveLocal();boot()}
-async function cloudFlush(){if(!cloud)return;if(saving){again=true;return}saving=true;try{const r=await api('PUT','progress',S);if(r.status===409&&r.data&&r.data.data)adopt(r.data.data);else if(r.status===401){cloud=false;me=null;showGuest()}}catch(e){}saving=false;if(again){again=false;cloudFlush()}}
+function lostSession(){cloud=false;me=null;showAcct();gateShow('','Phiên đăng nhập đã hết hạn hoặc tài khoản đã bị gỡ quyền. Đăng nhập lại để tiếp tục.')}
+async function cloudFlush(){if(!cloud)return;if(saving){again=true;return}saving=true;try{const r=await api('PUT','progress',S);if(r.status===409&&r.data&&r.data.data)adopt(r.data.data);else if(r.status===401)lostSession()}catch(e){}saving=false;if(again){again=false;cloudFlush()}}
 function nCards(x){return x&&x.cards?Object.keys(x.cards).length:0}
-function showGuest(){const a=$('#acct');if(!a)return;a.innerHTML='Chế độ khách: tiến độ lưu trên trình duyệt này. <span id="gbtn" class="gbtn"></span>';renderGBtn()}
-function showUser(){const a=$('#acct');if(!a)return;a.innerHTML='Đã đăng nhập <b>'+esc(me.email||me.name||'')+'</b>: tiến độ đồng bộ theo tài khoản. <button class="btn lo" id="logout" type="button">Đăng xuất</button>';$('#logout').onclick=logoutG}
+function showAcct(){const a=$('#acct');if(!a)return;
+ if(!me){a.textContent='';return}
+ a.innerHTML='Đã đăng nhập <b>'+esc(me.email||me.name||'')+'</b>: tiến độ đồng bộ theo tài khoản.'+(me.admin?' <button class="btn lo" id="admOpen" type="button">Quản lý quyền</button>':'')+' <button class="btn lo" id="logout" type="button">Đăng xuất</button>';
+ $('#logout').onclick=logoutG;if(me.admin)$('#admOpen').onclick=admOpen}
 async function cloudStart(user){
- me=user;cloud=true;showUser();
+ me=user;cloud=true;gateHide();showAcct();
  let r;try{r=await api('GET','progress')}catch(e){return}
- if(r.status===401){cloud=false;me=null;showGuest();return}
+ if(r.status===401){lostSession();return}
  const rem=r.ok&&r.data?r.data.data:null,local=nCards(S)>0,same=(()=>{try{return localStorage.getItem(SYNC_KEY)===user.id}catch(e){return false}})();
  if(rem&&rem.cards&&local&&!same&&JSON.stringify(rem.cards)!==JSON.stringify(S.cards)){
   // Lần đầu đăng nhập trên máy này mà cả máy lẫn tài khoản đều có tiến độ: hỏi người dùng giữ bản nào.
   if(confirm(`Tài khoản đã có tiến độ (${nCards(rem)} thẻ), máy này cũng có tiến độ riêng (${nCards(S)} thẻ).\n\nOK: dùng tiến độ trên tài khoản.\nHuỷ: giữ tiến độ trên máy này và ghi lên tài khoản.`))adopt(rem);
   else{S.updated=Date.now();saveLocal();await cloudFlush()}
- }else if(rem&&rem.cards&&(!local||(rem.updated||0)>(S.updated||0)))adopt(rem);
+ }else if(rem&&rem.cards&&(!local||!same||(rem.updated||0)>(S.updated||0)))adopt(rem);
  else if(local)await cloudFlush();
  try{localStorage.setItem(SYNC_KEY,user.id)}catch(e){}
 }
-async function onCred(resp){try{const r=await api('POST','login',{credential:resp.credential});if(r.ok&&r.data)await cloudStart(r.data);else alert('Đăng nhập không thành công. Thử lại sau.')}catch(e){alert('Không kết nối được máy chủ.')}}
-async function logoutG(){try{await cloudFlush();await api('POST','logout')}catch(e){}cloud=false;me=null;try{google.accounts.id.disableAutoSelect()}catch(e){}showGuest()}
+async function onCred(resp){
+ $('#gateErr').textContent='';$('#gateMsg').textContent='Đang đăng nhập…';
+ try{const r=await api('POST','login',{credential:resp.credential});
+  if(r.ok&&r.data)await cloudStart(r.data);
+  else if(r.status===403){try{google.accounts.id.disableAutoSelect()}catch(e){}gateShow('',`Email ${r.data&&r.data.email?r.data.email:'này'} chưa được cấp quyền. Nhờ admin thêm email của bạn rồi thử lại.`)}
+  else gateShow('','Đăng nhập không thành công. Thử lại sau ít phút.')
+ }catch(e){gateShow('','Không kết nối được máy chủ. Kiểm tra mạng rồi thử lại.',true)}}
+// Đăng xuất: đẩy tiến độ lên trước, rồi xoá bản trên máy để người sau dùng chung máy không thấy tiến độ của mình.
+async function logoutG(){let ok=false;try{clearTimeout(timer);await cloudFlush();ok=(await api('POST','logout')).ok}catch(e){}
+ if(!ok&&!confirm('Không kết nối được máy chủ, tiến độ mới nhất có thể chưa được lưu lên tài khoản. Vẫn đăng xuất?'))return;
+ cloud=false;me=null;try{google.accounts.id.disableAutoSelect()}catch(e){}
+ try{localStorage.removeItem(SYNC_KEY);localStorage.removeItem('htmn')}catch(e){}
+ location.reload()}
+
+/* ---------- trang quản lý quyền (chỉ admin) ---------- */
+const fmtDate=t=>t?new Date(t).toLocaleDateString('vi-VN'):'';
+function admRender(d){const ul=$('#admList');if(!ul||!d)return;
+ const rows=['<li><span class="em"><b>'+esc(d.admin)+'</b><small>Admin, luôn có quyền</small></span></li>'];
+ for(const u of d.users||[])rows.push('<li><span class="em">'+esc(u.email)+'<small>Cấp quyền '+fmtDate(u.added)+(u.joined?' · đã đăng nhập':' · chưa đăng nhập lần nào')+'</small></span><button class="btn lo" type="button" data-rm="'+esc(u.email)+'">Gỡ</button></li>');
+ if(!(d.users||[]).length)rows.push('<li class="muted">Chưa cấp quyền cho email nào.</li>');
+ ul.innerHTML=rows.join('');
+ ul.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>admRemove(b.dataset.rm))}
+async function admCall(method,path,body){$('#admErr').textContent='';try{const r=await api(method,path,body);if(r.ok){admRender(r.data);return true}if(r.status===401){$('#admDlg').close();lostSession();return false}$('#admErr').textContent=(r.data&&r.data.error)||'Có lỗi, thử lại.'}catch(e){$('#admErr').textContent='Không kết nối được máy chủ.'}return false}
+async function admOpen(){const d=$('#admDlg');if(!d)return;$('#admList').innerHTML='<li class="muted">Đang tải…</li>';d.showModal();await admCall('GET','admin/users')}
+async function admRemove(email){if(!confirm(`Gỡ quyền của ${email}? Người này sẽ bị đăng xuất ngay.`))return;await admCall('POST','admin/remove',{email})}
+$('#admClose').onclick=()=>$('#admDlg').close();
+$('#admForm').onsubmit=async e=>{e.preventDefault();const inp=$('#admEmail'),email=inp.value.trim();if(!email)return;if(await admCall('POST','admin/users',{email}))inp.value=''};
+$('#gateRetry').onclick=()=>location.reload();
+
+/* ---------- khởi động ---------- */
 let gCfg=null,gReady=false;
 const standalone=()=>window.navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
-function renderGBtn(){const el=$('#gbtn');if(!el||!gReady)return;google.accounts.id.renderButton(el,{theme:'outline',size:'medium',text:'signin_with',shape:'pill',locale:'vi'})}
+function renderGBtn(){const el=$('#gbtn');if(!el||!gReady||cloud)return;el.innerHTML='';google.accounts.id.renderButton(el,{theme:'filled_blue',size:'large',text:'signin_with',shape:'pill',locale:'vi'})}
 function loadGsi(){return new Promise((ok,no)=>{if(window.google&&google.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
 (async()=>{
- if(window.claude?.use||location.protocol==='file:')return; // trong artifact claude.ai thì dùng bộ lưu của claude ở trên
- try{const c=await api('GET','config');if(!c.ok||!c.data||!c.data.clientId)return;gCfg=c.data}catch(e){return}
- try{const m=await api('GET','me');if(m.ok&&m.data&&m.data.id){await cloudStart(m.data);}else showGuest()}catch(e){showGuest()}
- try{await loadGsi()}catch(e){return}
+ if(gateOff)return;
+ const offlineOk=()=>{try{return!!localStorage.getItem(SYNC_KEY)}catch(e){return false}};
+ try{const c=await api('GET','config');if(!c.ok||!c.data||!c.data.clientId){gateHide();return}gCfg=c.data}
+ catch(e){ // mất mạng: ai đã đăng nhập trên máy này thì vẫn học được, tiến độ lưu tạm trên máy
+  if(offlineOk()){gateHide();const a=$('#acct');if(a)a.textContent='Đang offline: tiến độ lưu tạm trên máy, sẽ đồng bộ khi có mạng và mở lại app.'}
+  else gateShow('Cần có mạng để đăng nhập lần đầu.','',true);return}
+ try{const m=await api('GET','me');if(m.ok&&m.data&&m.data.id){await cloudStart(m.data)}else gateShow('',hashMsg)}
+ catch(e){gateShow('','Không kết nối được máy chủ.',true)}
+ try{await loadGsi()}catch(e){if(!cloud)gateShow('','Không tải được nút đăng nhập Google. Kiểm tra mạng rồi thử lại.',true);return}
  // Trên iPhone khi mở từ Màn hình chính, popup hay bị chặn nên chuyển trang sang Google rồi quay lại.
  const redirect=standalone();
  google.accounts.id.initialize({client_id:gCfg.clientId,callback:onCred,auto_select:false,ux_mode:redirect?'redirect':'popup',login_uri:redirect?location.origin+'/api/login':undefined,use_fedcm_for_button:!redirect});

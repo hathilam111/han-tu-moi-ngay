@@ -4,15 +4,24 @@
 //
 // Biến môi trường (Pages > Settings > Variables):
 //   GOOGLE_CLIENT_ID  OAuth Client ID loại "Web application" (không phải secret)
+//   ADMIN_EMAIL       (tuỳ chọn) email admin, mặc định DEFAULT_ADMIN bên dưới
+//
+// Phân quyền: chỉ admin và các email admin đã thêm vào bảng allowed mới đăng nhập được.
+// Gỡ email khỏi danh sách thì phiên của người đó hết hiệu lực ngay; tiến độ vẫn giữ trong D1.
 //
 // Các đường dẫn:
-//   GET  /api/config    -> { clientId }
-//   POST /api/login     <- JSON { credential } (popup) hoặc form credential + g_csrf_token (redirect)
+//   GET  /api/config        -> { clientId }
+//   POST /api/login         <- JSON { credential } (popup) hoặc form credential + g_csrf_token (redirect)
+//                              403 { error: 'not_allowed' } nếu email chưa được cấp quyền
 //   POST /api/logout
-//   GET  /api/me        -> { email, name } | 401
-//   GET  /api/progress  -> { data, updated } | 401
-//   PUT  /api/progress  <- tiến độ (JSON có trường cards) -> { ok, updated } | 409 { data } nếu server mới hơn
+//   GET  /api/me            -> { email, name, id, admin } | 401
+//   GET  /api/progress      -> { data, updated } | 401
+//   PUT  /api/progress      <- tiến độ (JSON có trường cards) -> { ok, updated } | 409 { data } nếu server mới hơn
+//   GET  /api/admin/users   -> { admin, users: [{ email, added, lastLogin }] }      (chỉ admin)
+//   POST /api/admin/users   <- { email } thêm quyền                                (chỉ admin)
+//   POST /api/admin/remove  <- { email } gỡ quyền                                  (chỉ admin)
 
+const DEFAULT_ADMIN = 'hathilam111@gmail.com';
 const SESSION_DAYS = 180;
 const MAX_BODY = 2_000_000; // 2MB, dư cho vài nghìn thẻ
 const COOKIE = 'htmn_sid';
@@ -23,6 +32,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id)`,
   `CREATE TABLE IF NOT EXISTS progress (user_id TEXT PRIMARY KEY, data TEXT NOT NULL, updated INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS allowed (email TEXT PRIMARY KEY, added INTEGER NOT NULL)`,
 ];
 let schemaReady = false;
 
@@ -43,7 +53,14 @@ export async function onRequest(ctx) {
 
     const user = await currentUser(request, env);
     if (path === 'me' && m === 'GET') {
-      return user ? json({ email: user.email, name: user.name, id: user.id }) : json({ error: 'Chưa đăng nhập' }, 401);
+      return user ? json({ email: user.email, name: user.name, id: user.id, admin: user.admin }) : json({ error: 'Chưa đăng nhập' }, 401);
+    }
+    if (path.startsWith('admin/')) {
+      if (!user) return json({ error: 'Chưa đăng nhập' }, 401);
+      if (!user.admin) return json({ error: 'Chỉ admin mới dùng được' }, 403);
+      if (path === 'admin/users' && m === 'GET') return listAllowed(env);
+      if (path === 'admin/users' && m === 'POST') return addAllowed(request, env);
+      if (path === 'admin/remove' && m === 'POST') return removeAllowed(request, env);
     }
     if (path === 'progress') {
       if (!user) return json({ error: 'Chưa đăng nhập' }, 401);
@@ -80,7 +97,12 @@ async function login(request, env, url) {
   if (!credential || typeof credential !== 'string') return json({ error: 'Thiếu credential' }, 400);
 
   const claims = await verifyGoogleIdToken(credential, env.GOOGLE_CLIENT_ID);
-  if (!claims) return json({ error: 'Token Google không hợp lệ' }, 401);
+  if (!claims) {
+    return isForm ? redirectTo('/#loginerr') : json({ error: 'Token Google không hợp lệ' }, 401);
+  }
+  if (!claims.email || !(await isAllowed(env, claims.email))) {
+    return isForm ? redirectTo('/#denied') : json({ error: 'not_allowed', email: claims.email || '' }, 403);
+  }
 
   const now = Date.now();
   await env.DB.prepare(
@@ -115,7 +137,65 @@ async function currentUser(request, env) {
     `SELECT u.id, u.email, u.name, s.expires FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.id = ?1`
   ).bind(await sha256(token)).first();
   if (!row || row.expires < Date.now()) return null;
+  // Kiểm tra quyền ở mỗi lượt gọi để admin gỡ quyền là có hiệu lực ngay.
+  if (!(await isAllowed(env, row.email))) return null;
+  row.admin = isAdminEmail(env, row.email);
   return row;
+}
+
+/* ---------- phân quyền ---------- */
+
+function normEmail(e) {
+  return String(e || '').trim().toLowerCase();
+}
+
+function adminEmail(env) {
+  return normEmail(env.ADMIN_EMAIL || DEFAULT_ADMIN);
+}
+
+function isAdminEmail(env, email) {
+  return normEmail(email) === adminEmail(env);
+}
+
+async function isAllowed(env, email) {
+  const e = normEmail(email);
+  if (!e) return false;
+  if (e === adminEmail(env)) return true;
+  return !!(await env.DB.prepare(`SELECT 1 FROM allowed WHERE email = ?1`).bind(e).first());
+}
+
+async function listAllowed(env) {
+  const { results } = await env.DB.prepare(
+    `SELECT a.email, a.added, (SELECT MIN(u.created) FROM users u WHERE lower(u.email) = a.email) AS joined
+     FROM allowed a ORDER BY a.added DESC`
+  ).all();
+  return json({ admin: adminEmail(env), users: results || [] });
+}
+
+async function readEmail(request) {
+  if (!(request.headers.get('Content-Type') || '').includes('application/json')) return null;
+  const body = await request.json().catch(() => ({}));
+  const e = normEmail(body.email);
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) && e.length <= 254 ? e : null;
+}
+
+async function addAllowed(request, env) {
+  const e = await readEmail(request);
+  if (!e) return json({ error: 'Email không hợp lệ' }, 400);
+  if (e === adminEmail(env)) return json({ error: 'Đây là email admin, luôn có quyền' }, 400);
+  await env.DB.prepare(`INSERT OR IGNORE INTO allowed (email, added) VALUES (?1, ?2)`).bind(e, Date.now()).run();
+  return listAllowed(env);
+}
+
+async function removeAllowed(request, env) {
+  const e = await readEmail(request);
+  if (!e) return json({ error: 'Email không hợp lệ' }, 400);
+  if (e === adminEmail(env)) return json({ error: 'Không thể gỡ quyền admin' }, 400);
+  await env.DB.batch([
+    env.DB.prepare(`DELETE FROM allowed WHERE email = ?1`).bind(e),
+    env.DB.prepare(`DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE lower(email) = ?1)`).bind(e),
+  ]);
+  return listAllowed(env);
 }
 
 /* ---------- tiến độ ---------- */
@@ -205,6 +285,10 @@ function json(obj, status = 200, extra = {}) {
     status,
     headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...extra },
   });
+}
+
+function redirectTo(location) {
+  return new Response(null, { status: 303, headers: { Location: location } });
 }
 
 function getCookie(request, name) {
