@@ -4,6 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hán Tự Mỗi Ngày</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#a51d28">
+<link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Hán Tự">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700&family=Noto+Serif+SC:wght@500;700&display=swap">
 <style>
@@ -70,6 +78,7 @@ h2{font-size:26px;line-height:1.15;margin:0 0 6px;letter-spacing:-.01em}
 @media(max-width:560px){.dres-i{grid-template-columns:auto 1fr}.dact{grid-column:1/-1}}
 .memo{margin-top:12px;padding-top:10px;border-top:1px dashed var(--line);font-size:14px;line-height:1.7}.memo .hz{font-size:18px}.memo small{color:var(--soft)}
 .bk{display:flex;gap:8px}.bk .btn{padding:6px 12px;font-size:13px}
+.gbtn{display:inline-block;vertical-align:middle;margin-left:4px;min-height:32px}.btn.lo{min-height:32px;padding:4px 12px;font-size:13px;margin-left:6px}
 .gsbar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;padding-block:14px 0}
 .gs{position:relative;flex:1 1 360px;max-width:640px}
 .gs input{width:100%;font:inherit;font-size:16px;padding:12px 16px;border:1.5px solid var(--line);border-radius:999px;background:var(--panel);color:var(--ink)}
@@ -477,7 +486,7 @@ let S={cards:{},days:[],newDay:0,newCount:0,newPer:10,face:'hz',updated:0,goal:2
 try{const x=JSON.parse(localStorage.getItem('htmn')||'null');if(x&&x.cards)S=Object.assign(S,x)}catch(e){}
 let db=null,docRef=null,saving=false,again=false,timer=null;
 function saveLocal(){try{localStorage.setItem('htmn',JSON.stringify(S))}catch(e){}}
-async function flush(){if(!docRef)return;if(saving){again=true;return}saving=true;try{await docRef.set(JSON.parse(JSON.stringify(S)))}catch(e){}saving=false;if(again){again=false;flush()}}
+async function flush(){if(cloud)return cloudFlush();if(!docRef)return;if(saving){again=true;return}saving=true;try{await docRef.set(JSON.parse(JSON.stringify(S)))}catch(e){}saving=false;if(again){again=false;flush()}}
 function todayN(){return S.tn&&S.tn.d===today()?S.tn.n:0}
 function streakNow(){const t=today(),days=new Set(S.days);let st=0,d=t;if(!days.has(d))d--;while(days.has(d)){st++;d--}return st}
 function afterRem(){const n=new Date();return n.getHours()>=18}
@@ -488,7 +497,48 @@ function renderGoal(){const n=todayN(),g=S.goal||20,st=streakNow(),box=$('#goalB
  $('#goalSub').textContent=met?(st?`Chuỗi ${st} ngày. Ngày mai quay lại để giữ chuỗi nhé.`:'Tuyệt vời, giữ nhịp này mỗi ngày.'):(st?`Chuỗi ${st} ngày đang chờ bạn. Bỏ một ngày là chuỗi về 0.`:'Học đủ mục tiêu để bắt đầu một chuỗi ngày liên tiếp.');
  document.title=(!met&&afterRem()?'(!) ':'')+'Hán Tự Mỗi Ngày'}
 function save(){S.updated=Date.now();saveLocal();clearTimeout(timer);timer=setTimeout(flush,1500)}
-(async()=>{try{if(!window.claude?.use)return;db=await claude.use('db');const u=await claude.use('user');const id=u&&await u.id();if(!db||!id){$('#acct').textContent='Chế độ khách: tiến độ lưu trên trình duyệt này. Đăng nhập claude.ai rồi mở lại link để lưu theo tài khoản.';return}$('#acct').textContent='Đã đăng nhập: tiến độ lưu theo tài khoản của bạn, riêng biệt với mọi người.';docRef=db.doc('data/users/'+id+'/progress');const snap=await docRef.get();const r=snap.exists?snap.data():null;if(r&&r.cards&&(r.updated||0)>(S.updated||0)){S=Object.assign({},S,JSON.parse(JSON.stringify(r)));saveLocal();boot()}$('#saveNote').textContent='Tiến độ được lưu vào tài khoản của bạn, mở trên máy khác vẫn còn.'}catch(e){docRef=null}})();
+(async()=>{try{if(!window.claude?.use)return;db=await claude.use('db');const u=await claude.use('user');const id=u&&await u.id();if(!db||!id){$('#acct').textContent='Chế độ khách: tiến độ lưu trên trình duyệt này. Đăng nhập claude.ai rồi mở lại link để lưu theo tài khoản.';return}$('#acct').textContent='Đã đăng nhập: tiến độ lưu theo tài khoản của bạn, riêng biệt với mọi người.';docRef=db.doc('data/users/'+id+'/progress');const snap=await docRef.get();const r=snap.exists?snap.data():null;if(r&&r.cards&&(r.updated||0)>(S.updated||0)){S=Object.assign({},S,JSON.parse(JSON.stringify(r)));saveLocal();boot()}const sn=$('#saveNote');if(sn)sn.textContent='Tiến độ được lưu vào tài khoản của bạn, mở trên máy khác vẫn còn.'}catch(e){docRef=null}})();
+
+/* ---------- đăng nhập Google + đồng bộ qua /api (bản chạy trên Cloudflare Pages) ---------- */
+var cloud=false,me=null;
+const SYNC_KEY='htmn_sync';
+async function api(method,path,body){const o={method,credentials:'same-origin',headers:{}};if(body!==undefined){o.headers['Content-Type']='application/json';o.body=JSON.stringify(body)}const r=await fetch('/api/'+path,o);let d=null;try{d=await r.json()}catch(e){}return{ok:r.ok,status:r.status,data:d}}
+function adopt(remote){S=Object.assign({},S,JSON.parse(JSON.stringify(remote)));saveLocal();boot()}
+async function cloudFlush(){if(!cloud)return;if(saving){again=true;return}saving=true;try{const r=await api('PUT','progress',S);if(r.status===409&&r.data&&r.data.data)adopt(r.data.data);else if(r.status===401){cloud=false;me=null;showGuest()}}catch(e){}saving=false;if(again){again=false;cloudFlush()}}
+function nCards(x){return x&&x.cards?Object.keys(x.cards).length:0}
+function showGuest(){const a=$('#acct');if(!a)return;a.innerHTML='Chế độ khách: tiến độ lưu trên trình duyệt này. <span id="gbtn" class="gbtn"></span>';renderGBtn()}
+function showUser(){const a=$('#acct');if(!a)return;a.innerHTML='Đã đăng nhập <b>'+esc(me.email||me.name||'')+'</b>: tiến độ đồng bộ theo tài khoản. <button class="btn lo" id="logout" type="button">Đăng xuất</button>';$('#logout').onclick=logoutG}
+async function cloudStart(user){
+ me=user;cloud=true;showUser();
+ let r;try{r=await api('GET','progress')}catch(e){return}
+ if(r.status===401){cloud=false;me=null;showGuest();return}
+ const rem=r.ok&&r.data?r.data.data:null,local=nCards(S)>0,same=(()=>{try{return localStorage.getItem(SYNC_KEY)===user.id}catch(e){return false}})();
+ if(rem&&rem.cards&&local&&!same&&JSON.stringify(rem.cards)!==JSON.stringify(S.cards)){
+  // Lần đầu đăng nhập trên máy này mà cả máy lẫn tài khoản đều có tiến độ: hỏi người dùng giữ bản nào.
+  if(confirm(`Tài khoản đã có tiến độ (${nCards(rem)} thẻ), máy này cũng có tiến độ riêng (${nCards(S)} thẻ).\n\nOK: dùng tiến độ trên tài khoản.\nHuỷ: giữ tiến độ trên máy này và ghi lên tài khoản.`))adopt(rem);
+  else{S.updated=Date.now();saveLocal();await cloudFlush()}
+ }else if(rem&&rem.cards&&(!local||(rem.updated||0)>(S.updated||0)))adopt(rem);
+ else if(local)await cloudFlush();
+ try{localStorage.setItem(SYNC_KEY,user.id)}catch(e){}
+}
+async function onCred(resp){try{const r=await api('POST','login',{credential:resp.credential});if(r.ok&&r.data)await cloudStart(r.data);else alert('Đăng nhập không thành công. Thử lại sau.')}catch(e){alert('Không kết nối được máy chủ.')}}
+async function logoutG(){try{await cloudFlush();await api('POST','logout')}catch(e){}cloud=false;me=null;try{google.accounts.id.disableAutoSelect()}catch(e){}showGuest()}
+let gCfg=null,gReady=false;
+const standalone=()=>window.navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
+function renderGBtn(){const el=$('#gbtn');if(!el||!gReady)return;google.accounts.id.renderButton(el,{theme:'outline',size:'medium',text:'signin_with',shape:'pill',locale:'vi'})}
+function loadGsi(){return new Promise((ok,no)=>{if(window.google&&google.accounts)return ok();const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+(async()=>{
+ if(window.claude?.use||location.protocol==='file:')return; // trong artifact claude.ai thì dùng bộ lưu của claude ở trên
+ try{const c=await api('GET','config');if(!c.ok||!c.data||!c.data.clientId)return;gCfg=c.data}catch(e){return}
+ try{const m=await api('GET','me');if(m.ok&&m.data&&m.data.id){await cloudStart(m.data);}else showGuest()}catch(e){showGuest()}
+ try{await loadGsi()}catch(e){return}
+ // Trên iPhone khi mở từ Màn hình chính, popup hay bị chặn nên chuyển trang sang Google rồi quay lại.
+ const redirect=standalone();
+ google.accounts.id.initialize({client_id:gCfg.clientId,callback:onCred,auto_select:false,ux_mode:redirect?'redirect':'popup',login_uri:redirect?location.origin+'/api/login':undefined,use_fedcm_for_button:!redirect});
+ gReady=true;if(!cloud)renderGBtn();
+})();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&cloud){clearTimeout(timer);flush()}});
+if('serviceWorker' in navigator&&location.protocol==='https:'&&!window.claude?.use)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 
 /* ---------- giọng đọc ---------- */
 let zh=null;
