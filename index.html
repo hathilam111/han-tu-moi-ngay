@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Hán Tự Mỗi Ngày</title>
 <link rel="manifest" href="manifest.webmanifest">
 <meta name="theme-color" content="#a51d28">
@@ -277,7 +277,7 @@ select,input[type=search]{font:inherit;font-size:16px;min-height:44px;padding:6p
   <div class="scroll"><table class="tbl"><thead><tr><th>Quy tắc</th><th>Giải thích</th><th>Ví dụ</th></tr></thead><tbody id="spell"></tbody></table></div>
   <h3 style="margin-top:32px">Ghép hai thanh điệu: 16 cặp</h3>
   <p class="muted">Hàng là thanh của âm tiết đầu, cột là thanh của âm tiết sau. Bấm để nghe.</p>
-  <div class="scroll"><table class="tbl"><thead><tr><th>Đầu \ sau</th><th>Thanh 1</th><th>Thanh 2</th><th>Thanh 3</th><th>Thanh 4</th></tr></thead><tbody id="combo"></tbody></table></div>
+  <div class="scroll"><table class="tbl tbl-matrix"><thead><tr><th>Đầu \ sau</th><th>Thanh 1</th><th>Thanh 2</th><th>Thanh 3</th><th>Thanh 4</th></tr></thead><tbody id="combo"></tbody></table></div>
   <h3 style="margin-top:32px">Điểm cần chú ý khi ghép thanh điệu</h3>
   <div class="scroll"><table class="tbl"><thead><tr><th>Trường hợp</th><th>Cách đọc</th><th>Ví dụ</th></tr></thead><tbody id="tnote"></tbody></table></div>
 </section>
@@ -337,6 +337,73 @@ select,input[type=search]{font:inherit;font-size:16px;min-height:44px;padding:6p
  </div>
 </section>
 </main>
+
+<style>
+/* ===== Responsive theo thiết bị =====
+   Điện thoại < 640px · máy tính bảng 640–1023px · máy tính ≥ 1024px.
+   Đặt cuối cùng để ghi đè các quy tắc ở trên. */
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.tbl td:first-child{white-space:normal;min-width:5.5em}
+.tbl-matrix td:first-child,.tbl-matrix th:first-child{white-space:nowrap;position:sticky;left:0;background:var(--bg);z-index:1}
+/* tai thỏ, thanh home trên iPhone khi mở từ Màn hình chính */
+body{padding-bottom:env(safe-area-inset-bottom)}
+.wrap{padding-left:max(4vw,16px,env(safe-area-inset-left));padding-right:max(4vw,16px,env(safe-area-inset-right))}
+/* thanh tab: cuộn ngang mượt, mờ dần ở mép để biết còn tab */
+.tabs{scroll-snap-type:x proximity;scrollbar-width:none;-webkit-mask-image:linear-gradient(90deg,transparent 0,#000 16px,#000 calc(100% - 24px),transparent);mask-image:linear-gradient(90deg,transparent 0,#000 16px,#000 calc(100% - 24px),transparent)}
+.tabs::-webkit-scrollbar{display:none}
+.tabs a{scroll-snap-align:center}
+button,a,.btn{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+
+/* ---- máy tính bảng ---- */
+@media (min-width:640px) and (max-width:1023px){
+ .view{padding-block:20px 40px}
+ .card{padding:20px}
+}
+
+/* ---- điện thoại ---- */
+@media (max-width:639px){
+ body{font-size:15.5px}
+ h2{font-size:22px}
+ .view{padding-block:16px 32px}
+ /* header gọn: tên app 1 dòng, 3 con số thành 3 ô đều nhau */
+ .top .wrap{padding-block:14px 12px;gap:10px}
+ .seal{width:42px;height:42px;font-size:24px;border-width:2px}
+ .brand{gap:10px}.brand h1{font-size:24px}.brand p{font-size:12.5px}
+ .figs{width:100%;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+ .fig1{background:rgb(255 255 255/.12);border-radius:10px;padding:6px 10px}
+ .fig1 b{font-size:20px}.fig1>span{font-size:11.5px;line-height:1.25;display:block}
+ /* ô tra từ + nút tài khoản */
+ .gsbar{gap:8px}.gs{flex-basis:100%}
+ #acct{flex:1 1 100%}
+ .bk{flex:1 1 100%}.bk .btn{flex:1}
+ .tabs a{padding:12px 12px 10px;font-size:15px}
+ /* thẻ học */
+ .card{padding:16px;border-radius:16px;gap:12px}
+ .tzg{max-width:min(320px,78vw)}
+ .py{font-size:26px}.mean{font-size:19px}
+ .rate{gap:8px}.rate button{min-height:60px;font-size:15px}
+ /* kiểm tra */
+ .qprompt{padding:20px 14px}
+ .opts{gap:8px}.opts button{min-height:58px;font-size:16px}.opts button.hz{font-size:26px}
+ .qbtns .btn{flex:1 1 100%}
+ .score{font-size:52px}
+ /* bảng dài (phát âm...): mỗi dòng thành 1 thẻ, tiêu đề cột hiện ngay trong thẻ */
+ .tbl:not(.tbl-matrix) thead{display:none}
+ .tbl:not(.tbl-matrix),.tbl:not(.tbl-matrix) tbody{display:block}
+ .tbl:not(.tbl-matrix) tr{display:block;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin-bottom:10px}
+ .tbl:not(.tbl-matrix) td{display:block;border:0;padding:3px 0}
+ .tbl:not(.tbl-matrix) td:first-child{font-size:16.5px;min-width:0;padding-bottom:6px}
+ .tbl:not(.tbl-matrix) td[data-label]:not(:first-child)::before{content:attr(data-label);display:block;font-size:12px;font-weight:600;color:var(--soft);text-transform:uppercase;letter-spacing:.03em;margin-top:4px}
+ .tbl-matrix{font-size:14px}.tbl-matrix th,.tbl-matrix td{padding:8px 6px}
+ .tones{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+ .two,.wgrid,.study,.road{gap:20px}
+ .adm{padding:16px}
+}
+/* điện thoại nằm ngang / màn thấp: thu header để còn chỗ học */
+@media (max-height:500px) and (orientation:landscape){
+ .top .wrap{padding-block:8px}.figs{display:none}.brand p{display:none}
+}
+</style>
 
 <script src="hanzi-writer.min.js"></script>
 <script>
@@ -927,6 +994,12 @@ function route(){const v=VIEWS.includes(location.hash.slice(1))?location.hash.sl
  if(v==='kiemtra'&&!QZ.length)newQuiz();if(v==='viet'){if(!wWord)wWord=defW();fillSel();setMode(S.wmode==='type'?'type':'hand')}
  if(v==='nghe'&&!LN.q.length)lnNew();if(v==='tuvung')renderList();if(v==='lotrinh')renderRoad()}
 window.addEventListener('hashchange',route);
+/* Điện thoại: bảng hiện dạng thẻ, mỗi ô cần nhãn cột (data-label) lấy từ thead.
+   Bảng được vẽ bằng JS nên theo dõi thay đổi rồi gắn nhãn. Đồng thời cuộn tab đang chọn vào giữa thanh tab. */
+function labelTables(){document.querySelectorAll('table.tbl').forEach(t=>{const hs=[...t.querySelectorAll('thead th')].map(th=>th.textContent.trim());
+ t.querySelectorAll('tbody tr').forEach(tr=>[...tr.children].forEach((td,i)=>{if(hs[i]&&!td.dataset.label)td.dataset.label=hs[i]}))})}
+let lblT=0;new MutationObserver(()=>{clearTimeout(lblT);lblT=setTimeout(labelTables,50)}).observe(document.querySelector('main')||document.body,{childList:true,subtree:true});
+window.addEventListener('hashchange',()=>{const a=document.querySelector('.tabs a[aria-current=page]');if(a)a.scrollIntoView({block:'nearest',inline:'center',behavior:'smooth'})});
 function boot(){$('#newPer').value=S.newPer;$('#goalSel').value=String(S.goal||20);$('#faceSel').value=S.face;$('#pace').value=S.newPer;buildQueue();renderCard();stats();route()}
 $('#bkOut').onclick=()=>{const b=new Blob([JSON.stringify(S)],{type:'application/json'});const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='han-tu-moi-ngay-tien-do-'+new Date().toISOString().slice(0,10)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
 $('#bkIn').onclick=()=>$('#bkFile').click();
