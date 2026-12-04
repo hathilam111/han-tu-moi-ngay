@@ -607,7 +607,10 @@ function loadGsi(){return new Promise((ok,no)=>{if(window.google&&google.account
  try{await loadGsi()}catch(e){if(!cloud)gateShow('','Không tải được nút đăng nhập Google. Kiểm tra mạng rồi thử lại.',true);return}
  // Luôn chuyển trang sang Google rồi quay lại /api/login: không phụ thuộc popup hay FedCM
  // (FedCM hay lỗi "NetworkError" trên một số trình duyệt, popup bị chặn khi mở từ Màn hình chính iPhone).
- google.accounts.id.initialize({client_id:gCfg.clientId,callback:onCred,auto_select:false,ux_mode:'redirect',login_uri:location.origin+'/api/login',use_fedcm_for_button:false,use_fedcm_for_prompt:false});
+ // nonce chống giả mạo: lưu vào cookie (SameSite=None để Google POST về vẫn mang theo) và gửi cho Google ký vào token
+ const nonce=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join('');
+ document.cookie='htmn_nonce='+nonce+'; Path=/api/login; Max-Age=1800; SameSite=None; Secure';
+ google.accounts.id.initialize({client_id:gCfg.clientId,callback:onCred,auto_select:false,ux_mode:'redirect',login_uri:location.origin+'/api/login',nonce,use_fedcm_for_button:false,use_fedcm_for_prompt:false});
  gReady=true;if(!cloud)renderGBtn();
 })();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&cloud){clearTimeout(timer);flush()}});

@@ -25,6 +25,7 @@ const DEFAULT_ADMIN = 'hathilam111@gmail.com';
 const SESSION_DAYS = 180;
 const MAX_BODY = 2_000_000; // 2MB, dư cho vài nghìn thẻ
 const COOKIE = 'htmn_sid';
+const NONCE_COOKIE = 'htmn_nonce';
 const ISSUERS = ['accounts.google.com', 'https://accounts.google.com'];
 
 const SCHEMA = [
@@ -84,21 +85,27 @@ async function login(request, env, url) {
     const body = await request.json().catch(() => ({}));
     credential = body.credential;
   } else if (type.includes('application/x-www-form-urlencoded')) {
-    // Chế độ redirect của Google: kiểm tra g_csrf_token (double-submit cookie)
+    // Chế độ redirect: Google POST form từ accounts.google.com về đây.
     isForm = true;
     const form = await request.formData();
     credential = form.get('credential');
-    const csrfBody = form.get('g_csrf_token');
-    const csrfCookie = getCookie(request, 'g_csrf_token');
-    if (!csrfBody || !csrfCookie || csrfBody !== csrfCookie) return json({ error: 'CSRF không hợp lệ' }, 400);
   } else {
     return json({ error: 'Sai định dạng' }, 415);
   }
-  if (!credential || typeof credential !== 'string') return json({ error: 'Thiếu credential' }, 400);
+  if (!credential || typeof credential !== 'string') {
+    return isForm ? redirectTo('/#loginerr') : json({ error: 'Thiếu credential' }, 400);
+  }
 
   const claims = await verifyGoogleIdToken(credential, env.GOOGLE_CLIENT_ID);
   if (!claims) {
     return isForm ? redirectTo('/#loginerr') : json({ error: 'Token Google không hợp lệ' }, 401);
+  }
+  // Chống login CSRF: trang app đặt cookie htmn_nonce (SameSite=None để đi kèm POST từ Google)
+  // và truyền cùng nonce đó cho Google; token hợp lệ phải mang đúng nonce này.
+  // (Cookie g_csrf_token của Google không được trình duyệt gửi kèm POST chéo site nên không dùng được.)
+  const nonce = getCookie(request, NONCE_COOKIE);
+  if (!nonce || !/^[0-9a-f]{32,64}$/.test(nonce) || claims.nonce !== nonce) {
+    return isForm ? redirectTo('/#loginerr') : json({ error: 'Nonce không khớp' }, 400);
   }
   if (!claims.email || !(await isAllowed(env, claims.email))) {
     return isForm ? redirectTo('/#denied') : json({ error: 'not_allowed', email: claims.email || '' }, 403);
@@ -117,11 +124,16 @@ async function login(request, env, url) {
     env.DB.prepare(`INSERT INTO sessions (id, user_id, expires) VALUES (?1, ?2, ?3)`).bind(await sha256(token), claims.sub, expires),
   ]);
 
-  const cookie = `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`;
+  const headers = new Headers();
+  headers.append('Set-Cookie', `${COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`);
+  headers.append('Set-Cookie', `${NONCE_COOKIE}=; Path=/api/login; Secure; SameSite=None; Max-Age=0`); // nonce dùng một lần
+  headers.set('Cache-Control', 'no-store');
   if (isForm) {
-    return new Response(null, { status: 303, headers: { Location: '/', 'Set-Cookie': cookie } });
+    headers.set('Location', '/');
+    return new Response(null, { status: 303, headers });
   }
-  return json({ email: claims.email, name: claims.name, id: claims.sub }, 200, { 'Set-Cookie': cookie });
+  headers.set('Content-Type', 'application/json; charset=utf-8');
+  return new Response(JSON.stringify({ email: claims.email, name: claims.name, id: claims.sub }), { status: 200, headers });
 }
 
 async function logout(request, env) {
